@@ -103,6 +103,24 @@ export interface AuditEnvelopeRecord {
  * ```
  */
 export declare function promptAndGenerateSecureAudit(context: SignerContext, modalTitle?: string, warningMessage?: string): Promise<SharePointAuditRecord | undefined>;
+/** One record to be signed as part of a batch. */
+export interface SignableItem {
+    /** SharePoint list-item ID that the signature relates to. */
+    itemID: number;
+    /** Data belonging to this item only. */
+    payload: Record<string, unknown>;
+}
+/** Signer context shared by every item in a batch. */
+export type BatchSignerContext = Omit<SignerContext, "itemID" | "payload">;
+/**
+ * Signs once and returns one audit record per item, in input order.
+ * Each record's hash covers only that item's payload and ID, so it can
+ * be checked with `verifySecureAuditRecord` on its own.
+ *
+ * @returns The audit records, or `undefined` if the user cancels.
+ * @throws {Error} If there are no items or a payload is invalid.
+ */
+export declare function promptAndGenerateSecureAuditBatch(context: BatchSignerContext, items: SignableItem[], modalTitle?: string, warningMessage?: string): Promise<SharePointAuditRecord[] | undefined>;
 /**
  * Decompresses an LZW-compressed signature string back into its
  * original `data:image/…` data-URI for display in reports or

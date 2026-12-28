@@ -36,26 +36,29 @@ function Invoke-ExternalCommand {
 }
 
 # Check NPM auth
+function Get-NpmUser {
+    # Keeps the "not logged in" message from stopping the script
+    $ErrorActionPreference = "Continue"
+    $user = & npm whoami 2>$null
+    if ($LASTEXITCODE -eq 0) { return $user }
+}
+
 Write-Host ""
 Write-Host "==> Checking NPM Authentication Status..." -ForegroundColor Cyan
-$npmUser = & npm whoami 2>$null
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($npmUser)) {
-    Write-Host ""
-    Write-Host "WARNING: You are NOT logged into NPM!" -ForegroundColor Red
-    Write-Host ""
-    Write-Host "Your authentication token is missing, expired, or invalid." -ForegroundColor Yellow
-    Write-Host "You must run 'npm login' before publishing." -ForegroundColor Yellow
-    Write-Host ""
-    Write-Host "Run this command in your terminal:" -ForegroundColor Cyan
-    Write-Host "  npm login" -ForegroundColor White
-    Write-Host ""
-    Write-Host "After logging in, run this script again." -ForegroundColor Yellow
-    Write-Host ""
-    exit 1
+$npmUser = Get-NpmUser
+
+if (-not $npmUser) {
+    Write-Host "Not logged into NPM. Starting 'npm login'..." -ForegroundColor Yellow
+    & npm login
+    $npmUser = Get-NpmUser
+
+    if (-not $npmUser) {
+        Write-Host "NPM login failed. Nothing was built, committed or published." -ForegroundColor Red
+        exit 1
+    }
 }
-else {
-    Write-Host "Authenticated as: $npmUser" -ForegroundColor Green
-}
+
+Write-Host "Authenticated as: $npmUser" -ForegroundColor Green
 
 # Version selection
 Write-Host ""

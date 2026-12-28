@@ -1407,6 +1407,85 @@ export async function promptAndGenerateSecureAudit(
 }
 
 // ---------------------------------------------------------------------------
+// Batch signing - one ceremony, one record per item
+// ---------------------------------------------------------------------------
+
+/** One record to be signed as part of a batch. */
+export interface SignableItem {
+  /** SharePoint list-item ID that the signature relates to. */
+  itemID: number;
+  /** Data belonging to this item only. */
+  payload: Record<string, unknown>;
+}
+
+/** Signer context shared by every item in a batch. */
+export type BatchSignerContext = Omit<SignerContext, "itemID" | "payload">;
+
+/**
+ * Signs once and returns one audit record per item, in input order.
+ * Each record's hash covers only that item's payload and ID, so it can
+ * be checked with `verifySecureAuditRecord` on its own.
+ *
+ * @returns The audit records, or `undefined` if the user cancels.
+ * @throws {Error} If there are no items or a payload is invalid.
+ */
+export async function promptAndGenerateSecureAuditBatch(
+  context: BatchSignerContext,
+  items: SignableItem[],
+  modalTitle?: string,
+  warningMessage?: string
+): Promise<SharePointAuditRecord[] | undefined> {
+  // Check everything before the user is asked to sign
+  if (items.length === 0) {
+    throw new Error("At least one item is required.");
+  }
+  items.forEach(({ payload }) => {
+    if (!payload || Object.keys(payload).length === 0) {
+      throw new Error("Payload cannot be empty.");
+    }
+    validateJsonSerializable(payload);
+  });
+
+  const [first, ...rest] = items;
+  const signed = await promptAndGenerateSecureAudit(
+    { ...context, itemID: first.itemID, payload: first.payload },
+    modalTitle,
+    warningMessage
+  );
+  if (!signed) return undefined;
+
+  const others = await Promise.all(
+    rest.map(async ({ itemID, payload }) => {
+      const envelope: AuditEnvelopeRecord = {
+        payload: deepSortPayload(payload) as Record<string, unknown>,
+        signer: sanitizeSigner(context.signer),
+        timestamp: signed.signatureTimestamp,
+        itemID,
+      };
+      const encodedBytes = new TextEncoder().encode(JSON.stringify(envelope));
+      const digest = await window.crypto.subtle.digest(
+        "SHA-256",
+        encodedBytes.buffer as ArrayBuffer
+      );
+      const signatureHash = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      return {
+        ...signed,
+        signatureHash,
+        // Matches what a single signing stores
+        verificationItemId: context.requireTFA
+          ? signed.verificationItemId
+          : itemID,
+      };
+    })
+  );
+
+  return [signed, ...others];
+}
+
+// ---------------------------------------------------------------------------
 // Signature decompression for reports
 // ---------------------------------------------------------------------------
 
